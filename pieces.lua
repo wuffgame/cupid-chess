@@ -1,0 +1,57 @@
+local Pieces = {}
+Pieces.__index = Pieces
+
+local ORDER = {"p", "n", "r", "b", "k", "q"}
+
+local function loadSheet(path)
+  if not path or not love.filesystem.getInfo(path) then
+    return nil
+  end
+
+  local image = love.graphics.newImage(path)
+  local imgW, imgH = image:getDimensions()
+  local cellW = imgW / #ORDER
+  local quads = {}
+
+  for i, code in ipairs(ORDER) do
+    local x = (i - 1) * cellW
+    quads[code] = love.graphics.newQuad(x, 0, cellW, imgH, imgW, imgH)
+  end
+
+  return {
+    image = image,
+    quads = quads,
+    cellW = cellW,
+    cellH = imgH
+  }
+end
+
+function Pieces.new(whitePath, blackPath)
+  local self = {
+    white = loadSheet(whitePath),
+    black = loadSheet(blackPath)
+  }
+  setmetatable(self, Pieces)
+  return self
+end
+
+function Pieces:draw(code, x, y, targetW, targetH)
+  if not code then return end
+
+  local isWhite = (code == string.upper(code))
+  local kind = string.lower(code)
+  local sheet = isWhite and self.white or self.black
+
+  if not sheet or not sheet.quads[kind] then return end
+
+  local scale = math.min(targetW / sheet.cellW, targetH / sheet.cellH)
+  local drawW = sheet.cellW * scale
+  local drawH = sheet.cellH * scale
+  local ox = x + (targetW - drawW) * 0.5
+  local oy = y + (targetH - drawH) * 0.5
+
+  love.graphics.setColor(1, 1, 1, 1)
+  love.graphics.draw(sheet.image, sheet.quads[kind], ox, oy, 0, scale, scale)
+end
+
+return Pieces

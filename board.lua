@@ -1,14 +1,15 @@
 local Board = {}
 Board.__index = Board
 
-function Board.new(imagePath, maxWidth, maxHeight)
+function Board.new(imagePath, maxWidth, maxHeight, grid)
   local self = {
     maxWidth = maxWidth or 640,
     maxHeight = maxHeight or 640,
     image = nil,
     width = 110,
     height = 141,
-    scale = 1
+    scale = 1,
+    grid = grid
   }
   setmetatable(self, Board)
 
@@ -44,6 +45,20 @@ function Board:draw(x, y)
     love.graphics.rectangle("fill", x, y, self.width * s, self.height * s)
     love.graphics.setColor(1, 1, 1, 1)
   end
+end
+
+function Board:getGridRect(drawX, drawY)
+    local g = self.grid
+    if not g then
+        local w, h = self:getDrawSize()
+        return drawX, drawY, w, h
+    end
+
+    return
+        drawX + g.x * self.scale,
+        drawY + g.y * self.scale,
+        g.w * self.scale,
+        g.h * self.scale
 end
 
 return Board
