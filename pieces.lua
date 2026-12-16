@@ -35,7 +35,7 @@ function Pieces.new(whitePath, blackPath)
   return self
 end
 
-function Pieces:draw(code, x, y, targetW, targetH)
+function Pieces:draw(code, x, y, targetW, targetH, heightMult)
   if not code then return end
 
   local isWhite = (code == string.upper(code))
@@ -44,11 +44,16 @@ function Pieces:draw(code, x, y, targetW, targetH)
 
   if not sheet or not sheet.quads[kind] then return end
 
-  local scale = math.min(targetW / sheet.cellW, targetH / sheet.cellH)
+  heightMult = heightMult or 1.35
+  local maxW = targetW
+  local maxH = targetH * heightMult
+
+  local scale = math.min(maxW / sheet.cellW, maxH / sheet.cellH)
   local drawW = sheet.cellW * scale
   local drawH = sheet.cellH * scale
+
   local ox = x + (targetW - drawW) * 0.5
-  local oy = y + (targetH - drawH) * 0.5
+  local oy = (y + targetH) - drawH
 
   love.graphics.setColor(1, 1, 1, 1)
   love.graphics.draw(sheet.image, sheet.quads[kind], ox, oy, 0, scale, scale)

@@ -19,7 +19,7 @@ local startGrid = {
 function love.load()
   love.graphics.setDefaultFilter("nearest", "nearest")
 
-  local boardGrid = {x = 7, y = 22, w = 96, h = 96}
+  local boardGrid = {x = 7, y = 20, w = 128, h = 96}
   chessBoard = Board.new("assets/board.png", 640, 640, boardGrid)
   local w, h = chessBoard:getDrawSize()
   drawX = math.floor((640 - w) / 2)
@@ -44,12 +44,9 @@ function love.draw()
         if code then
           local px = gx + (col - 1) * cellW
           local py = gy + (row - 1) * cellH
-          piecesSet:draw(code, px, py, cellW, cellH)
+          piecesSet:draw(code, px, py, cellW, cellH, 1.35)
         end
       end
     end
-    love.graphics.setColor(1, 0, 0, 1)
-    love.graphics.rectangle("line", gx, gy, gw, gh)
-    love.graphics.setColor(1, 1, 1, 1)
   end
 end
