@@ -27,11 +27,17 @@ local function isBlackPiece(code)
   return code ~= nil and code == string.lower(code)
 end
 
+local function isEnemyPiece(pieceA, pieceB)
+  if not pieceA or not pieceB then return false end
+  return isWhitePiece(pieceA) ~= isWhitePiece(pieceB)
+end
+
 local function isOwnPawn(code, currentTurn)
+  if not code then return false end
   if currentTurn == "white" then
-    return code == "P"
+    return isWhitePiece(code)
   else
-    return code == "p"
+    return isBlackPiece(code)
   end
 end
 
@@ -54,6 +60,26 @@ local function screenToCell(mx, my)
   end
 
   return nil
+end
+
+local function isPathClear(fromRow, fromCol, toRow, toCol)
+  local stepRow = 0
+  if toRow > fromRow then stepRow = 1 elseif toRow < fromRow then stepRow = -1 end
+
+  local stepCol = 0
+  if toCol > fromCol then stepCol = 1 elseif toCol < fromCol then stepCol = -1 end
+
+  local r = fromRow + stepRow
+  local c = fromCol + stepCol
+
+  while r ~= toRow or c ~= toCol do
+    if grid[r][c] ~= nil then
+      return false
+    end
+    r = r + stepRow
+    c = c + stepCol
+  end
+  return true
 end
 
 local function canPawnMove(fromRow, fromCol, toRow, toCol)
@@ -88,9 +114,74 @@ local function canPawnMove(fromRow, fromCol, toRow, toCol)
       return true
     end
   end
-
   return false
+end
 
+local function canKnightMove(fromRow, fromCol, toRow, toCol)
+  local piece = grid[fromRow][fromCol]
+  local target = grid[toRow][toCol]
+  if target ~= nil and not isEnemyPiece(piece, target) then
+    return false
+  end
+
+  local absR = math.abs(toRow - fromRow)
+  local absC = math.abs(toCol - fromCol)
+
+  return (absR == 2 and absC == 1) or (absR == 1 and absC == 2)
+end
+
+local function canBishopMove(fromRow, fromCol, toRow, toCol)
+  local piece = grid[fromRow][fromCol]
+  local target = grid[toRow][toCol]
+  if target ~= nil and not isEnemyPiece(piece, target) then
+    return false
+  end
+
+  local absR = math.abs(toRow - fromRow)
+  local absC = math.abs(toCol - fromCol)
+
+  if absR == 0 or absR ~= absC then
+    return false
+  end
+  return isPathClear(fromRow, fromCol, toRow, toCol)
+end
+
+local function canRookMove(fromRow, fromCol, toRow, toCol)
+  local piece = grid[fromRow][fromCol]
+  local target = grid[toRow][toCol]
+  if target ~= nil and not isEnemyPiece(piece, target) then
+    return false
+  end
+
+  local dRow = toRow - fromRow
+  local dCol = toCol - fromCol
+
+  if (dRow == 0 and dCol == 0) or (dRow ~= 0 and dCol ~= 0) then
+    return false
+  end
+
+  return isPathClear(fromRow, fromCol, toRow, toCol)
+end
+
+local function canMove(fromRow, fromCol, toRow, toCol)
+  if fromRow == toRow and fromCol == toCol then
+    return false
+  end
+
+  local piece = grid[fromRow][fromCol]
+  if not piece then return false end
+
+  local kind = string.lower(piece)
+  if kind == "p" then
+    return canPawnMove(fromRow, fromCol, toRow, toCol)
+  elseif kind == "n" then
+    return canKnightMove(fromRow, fromCol, toRow, toCol)
+  elseif kind == "b" then
+    return canBishopMove(fromRow, fromCol, toRow, toCol)
+  elseif kind == "r" then
+    return canRookMove(fromRow, fromCol, toRow, toCol)
+  end
+  return false
 end
 
 function love.load()
@@ -127,7 +218,7 @@ function love.mousepressed(x, y, button)
       return
     end
 
-    if canPawnMove(selected.row, selected.col, row, col) then
+    if canMove(selected.row, selected.col, row, col) then
       grid[row][col] = grid[selected.row][selected.col]
       grid[selected.row][selected.col] = nil
       selected = nil
