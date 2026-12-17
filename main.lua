@@ -163,6 +163,40 @@ local function canRookMove(fromRow, fromCol, toRow, toCol)
   return isPathClear(fromRow, fromCol, toRow, toCol)
 end
 
+local function canQueenMove(fromRow, fromCol, toRow, toCol)
+  local piece = grid[fromRow][fromCol]
+  local target = grid[toRow][toCol]
+  if target ~= nil and not isEnemyPiece(piece, target) then
+    return false
+  end
+
+  local dRow = toRow - fromRow
+  local dCol = toCol - fromCol
+  local absR = math.abs(dRow)
+  local absC = math.abs(dCol)
+
+  local isStraight = (dRow == 0 and dCol ~= 0) or (dCol == 0 and dRow ~= 0)
+  local isDiagonal = (absR > 0 and absR == absC)
+
+  if not isStraight and not isDiagonal then
+    return false
+  end
+  return isPathClear(fromRow, fromCol, toRow, toCol)
+end
+
+local function canKingMove(fromRow, fromCol, toRow, toCol)
+  local piece = grid[fromRow][fromCol]
+  local target = grid[toRow][toCol]
+  if target ~= nil and not isEnemyPiece(piece, target) then
+    return
+  end
+
+  local absR = math.abs(toRow - fromRow)
+  local absC = math.abs(toCol - fromCol)
+
+  return math.max(absR, absC) == 1
+end
+
 local function canMove(fromRow, fromCol, toRow, toCol)
   if fromRow == toRow and fromCol == toCol then
     return false
@@ -180,6 +214,10 @@ local function canMove(fromRow, fromCol, toRow, toCol)
     return canBishopMove(fromRow, fromCol, toRow, toCol)
   elseif kind == "r" then
     return canRookMove(fromRow, fromCol, toRow, toCol)
+  elseif kind == "q" then
+    return canQueenMove(fromRow, fromCol, toRow, toCol)
+  elseif kind == "k" then
+    return canKingMove(fromRow, fromCol, toRow, toCol)
   end
   return false
 end
