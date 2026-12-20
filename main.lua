@@ -19,6 +19,20 @@ local grid = {
   {"R", "N", "B", "Q", "K", "B", "N", "R"},
 }
 
+local promotion = nil
+local PROMO_CHOICES = {"q", "r", "b", "n"}
+
+local function getPromotionRect()
+  local gx, gy, gw, gh = chessBoard:getGridRect(drawX, drawY)
+  local cellW = gw / 8
+  local cellH = gh / 8
+  local boxW = cellW * 4 + 24
+  local boxH = cellH * 1.6 + 20
+  local bx = gx + (gw - boxW) * 0.5
+  local by = gy + (gh - boxH) * 0.5
+  return bx, by, boxW, boxH, cellW, cellH
+end
+
 local castlingRights = {
   wKing = true, wRookA = true, wRookH = true, bKing = true, bRookA = true, bRookH = true,
 }
@@ -355,6 +369,24 @@ end
 function love.mousepressed(x, y, button)
   if button ~= 1 then return end
 
+  if promotion then
+    local bx, by, boxW, boxH, cellW, cellH = getPromotionRect()
+    local startX = bx + 12
+    local startY = by + 10
+    for i, kind in ipairs(PROMO_CHOICES) do
+      local rx = startX + (i - 1) * cellW
+      local ry = startY
+      if x >= rx and x < rx + cellW and y >= ry and y < ry + (boxH - 20) then
+        local newCode = promotion.white and string.upper(kind) or kind
+        grid[promotion.row][promotion.col] = newCode
+        promotion = nil
+        turn = (turn == "white") and "black" or "white"
+        return
+      end
+    end
+    return
+  end
+
   local row, col = screenToCell(x, y)
   if not row then
     selected = nil
@@ -427,7 +459,11 @@ function love.mousepressed(x, y, button)
       end
 
       selected = nil
-      turn = (turn == "white") and "black" or "white"
+      if (moving == "P" and row == 1) or (moving == "p" and row == 8) then
+        promotion = {row = row, col = col, white = (moving == "P")}
+      else
+        turn = (turn == "white") and "black" or "white"
+      end
     else
       selected = nil
     end
@@ -470,5 +506,25 @@ function love.draw()
     end
     love.graphics.setColor(1, 1, 1, 1)
     love.graphics.print("Turn: " .. (turn == "white" and "White" or "Black"), 10, 10)
+
+    if promotion then
+      love.graphics.setColor(0, 0, 0, 0.55)
+      love.graphics.rectangle("fill", 0, 0, 640, 640)
+
+      local bx, by, boxW, boxH, cellW, cellH = getPromotionRect()
+      love.graphics.setColor(0.18, 0.19, 0.22, 0.95)
+      love.graphics.rectangle("fill", bx, by, boxW, boxH, 6, 6)
+      love.graphics.setColor(0.9, 0.9, 0.9, 0.1)
+      love.graphics.rectangle("line", bx, by, boxW, boxH, 6, 6)
+
+      local startX = bx + 12
+      local startY = by + 10
+      for i, kind in ipairs(PROMO_CHOICES) do
+        local code = promotion.white and string.upper(kind) or kind
+        local rx = startX + (i - 1) * cellW
+        piecesSet:draw(code, rx, startY, cellW, boxH - 20, 1.0)
+      end
+      love.graphics.setColor(1, 1, 1, 1)
+    end
   end
 end
