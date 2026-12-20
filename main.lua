@@ -19,6 +19,80 @@ local grid = {
   {"R", "N", "B", "Q", "K", "B", "N", "R"},
 }
 
+local castlingRights = {
+  wKing = true, wRookA = true, wRookH = true, bKing = true, bRookA = true, bRookH = true,
+}
+
+local enPassant = nil
+
+local function isSquareAttacked(row, col, byWhite)
+  local pawnDir = byWhite and 1 or -1
+  local pawnCode = byWhite and "P" or "p"
+  for _, dc in ipairs({-1, 1}) do
+    local r, c = row + pawnDir, col + dc
+    if r >= 1 and r <= 8 and c >= 1 and c <= 8 and grid[r][c] == pawnCode then
+      return true
+    end
+  end
+
+  local knightCode = byWhite and "N" or "n"
+  local jumps = {
+    {-2, -1}, {-2, 1}, {-1, -2}, {-1, 2}, {1, -2}, {1, 2}, {2, -1}, {2, 1},
+  }
+  for _, d in ipairs(jumps) do
+    local r, c = row + d[1], col + d[2]
+    if r >= 1 and r <= 8 and c >= 1 and c <= 8 and grid[r][c] == knightCode then
+      return true
+    end
+  end
+
+  local kingCode = byWhite and "K" or "k"
+  for dr = -1, 1 do
+    for dc = -1, 1 do
+      if dr ~= 0 or dc ~= 0 then
+        local r, c = row + dr, col + dc
+        if r >= 1 and r <= 8 and c >= 1 and c<= 8 and grid[r][c] == kingCode then
+          return true
+        end
+      end
+    end
+  end
+
+  local rookCode = byWhite and "R" or "r"
+  local queenCode = byWhite and "Q" or "q"
+  local straightDirs = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}}
+  for _, d in ipairs(straightDirs) do
+    local r, c = row + d[1], col + d[2]
+    while r >= 1 and r <= 8 and c >= 1 and c <= 8 do
+      local p = grid[r][c]
+      if p then
+        if p == rookCode or p == queenCode then
+          return true
+        end
+        break
+      end
+      r, c = r + d[1], c + d[2]
+    end
+  end
+
+  local bishopCode = byWhite and "B" or "b"
+  local diagDirs = {{-1, -1}, {-1, 1}, {1, -1}, {1, 1}}
+  for _, d in pairs(diagDirs) do
+    local r, c = row + d[1], col + d[2]
+    while r >= 1 and r <= 8 and c >= 1 and c <= 8 do
+      local p =grid[r][c]
+      if p then
+        if p == bishopCode or p == queenCode then
+          return true
+        end
+        break
+      end
+      r, c = r + d[1], c + d[2]
+    end
+  end
+  return false
+end
+
 local function isWhitePiece(code)
   return code ~= nil and code == string.upper(code)
 end
@@ -106,6 +180,16 @@ local function canPawnMove(fromRow, fromCol, toRow, toCol)
     end
   end
 
+  -- en passant
+  if enPassant and toRow == enPassant.targetRow and toCol == enPassant.targetCol then
+    if math.abs(dCol) == 1 and dRow == dir and target == nil then
+      local victim = grid[enPassant.victimRow][enPassant.victimCol]
+      if victim and isEnemyPiece(pawn, victim) then
+        return true
+      end
+    end
+  end
+
   -- capture
   if math.abs(dCol) == 1 and dRow == dir and target ~= nil then
     if white and isBlackPiece(target) then
@@ -184,11 +268,45 @@ local function canQueenMove(fromRow, fromCol, toRow, toCol)
   return isPathClear(fromRow, fromCol, toRow, toCol)
 end
 
+local function canCastle(fromRow, fromCol, toRow, toCol)
+  local king = grid[fromRow][fromCol]
+  if king ~= "K" and king ~= "k" then return false end
+  if fromRow ~= toRow or fromCol ~= 5 then return false end
+  if toRow ~= (king == "K" and 8 or 1) then return false end
+  if toCol ~= 7 and toCol ~= 3 then return false end
+
+  local white = (king == "K")
+  local kingRight = white and castlingRights.wKing or castlingRights.bKing
+  if not kingRight then return false end
+
+  if isSquareAttacked(fromRow, fromCol, not white) then
+    return false
+  end
+
+  if toCol == 7 then
+    local rookRight = white and castlingRights.wRookH or castlingRights.bRookH
+    local rook = grid[fromRow][8]
+    if not rookRight or rook ~= (white and "R" or "r") then return false end
+    if grid[fromRow][6] ~= nil or grid[fromRow][7] ~= nil then return false end
+    if isSquareAttacked(fromRow, 6, not white) or isSquareAttacked(fromRow, 7, not white) then return false end
+    return true
+  else
+    local rookRight = white and castlingRights.wRookA or castlingRights.bRookA
+    local rook = grid[fromRow][1]
+    if not rookRight or rook ~= (white and "R" or "r") then return false end
+    if grid[fromRow][2] ~= nil or grid[fromRow][3] ~= nil or grid[fromRow][4] ~= nil then return false end
+    if isSquareAttacked(fromRow, 4, not white) or isSquareAttacked(fromRow, 3, not white) then return false end
+    return true
+  end
+end
+
 local function canKingMove(fromRow, fromCol, toRow, toCol)
+  if canCastle(fromRow, fromCol, toRow, toCol) then return true end
+
   local piece = grid[fromRow][fromCol]
   local target = grid[toRow][toCol]
   if target ~= nil and not isEnemyPiece(piece, target) then
-    return
+    return false
   end
 
   local absR = math.abs(toRow - fromRow)
@@ -257,8 +375,57 @@ function love.mousepressed(x, y, button)
     end
 
     if canMove(selected.row, selected.col, row, col) then
-      grid[row][col] = grid[selected.row][selected.col]
-      grid[selected.row][selected.col] = nil
+      local fromR, fromC = selected.row, selected.col
+      local moving = grid[fromR][fromC]
+      local kind = string.lower(moving)
+
+      if kind == "p" and enPassant and row == enPassant.targetRow and col == enPassant.targetCol and grid[row][col] == nil then
+        grid[enPassant.victimRow][enPassant.victimCol] = nil
+      end
+
+      if kind == "k" and fromC == 5 and math.abs(col - fromC) == 2 then
+        if col == 7 then
+          grid[row][6] = grid[row][8]
+          grid[row][8] = nil
+        elseif col == 3 then
+          grid[row][4] = grid[row][1]
+          grid[row][1] = nil
+        end
+      end
+
+      grid[row][col] = moving
+      grid[fromR][fromC] = nil
+
+      if moving == "K" then
+        castlingRights.wKing = false
+      elseif moving == "k" then
+        castlingRights.bKing = false
+      elseif moving == "R" and fromR == 8 and fromC == 1 then
+        castlingRights.wRookA = false
+      elseif moving == "R" and fromR == 8 and fromC == 8 then
+        castlingRights.wRookH = false
+      elseif moving == "r" and fromR == 1 and fromC == 1 then
+        castlingRights.bRookA = false
+      elseif moving == "r" and fromR == 1 and fromC == 8 then
+        castlingRights.bRookH = false
+      end
+
+      if row == 8 and col == 1 then castlingRights.wRookA = false end
+      if row == 8 and col == 8 then castlingRights.wRookH = false end
+      if row == 1 and col == 1 then castlingRights.bRookA = false end
+      if row == 1 and col == 8 then castlingRights.bRookH = false end
+
+      if kind == "p" and math.abs(row - fromR) == 2 then
+        enPassant = {
+          targetRow = (row + fromR) / 2,
+          targetCol = col,
+          victimRow = row,
+          victimCol = col,
+        }
+      else
+        enPassant = nil
+      end
+
       selected = nil
       turn = (turn == "white") and "black" or "white"
     else
