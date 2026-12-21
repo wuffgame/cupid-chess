@@ -354,6 +354,89 @@ local function canMove(fromRow, fromCol, toRow, toCol)
   return false
 end
 
+local gameOver = false
+local gameResult = ""
+
+local function findKing(isWhite)
+  local target = isWhite and "K" or "k"
+  for r = 1, 8 do
+    for c = 1, 8 do
+      if grid[r][c] == target then
+        return r, c
+      end
+    end
+  end
+  return nil, nil
+end
+
+local function isKingInCheck(isWhite)
+  local kr, kc = findKing(isWhite)
+  if not kr then return false end
+  return isSquareAttacked(kr, kc, not isWhite)
+end
+
+local function isLegalMove(fromR, fromC, toR, toC)
+  local piece = grid[fromR][fromC]
+  if not piece then return false end
+  if not canMove(fromR, fromC, toR, toC) then return false end
+
+  local white = isWhitePiece(piece)
+  local kind = string.lower(piece)
+
+  local savedTarget = grid[toR][toC]
+  local epVictim = nil
+  local epR, epC = nil, nil
+
+  if kind == "p" and enPassant and toR == enPassant.targetRow and toC == enPassant.targetCol and savedTarget == nil then
+    epR, epC = enPassant.victimRow, enPassant.victimCol
+    epVictim = grid[epR][epC]
+    grid[epR][epC] = nil
+  end
+
+  grid[toR][toC] = piece
+  grid[fromR][fromC] = nil
+
+  local inCheck = isKingInCheck(white)
+
+  grid[fromR][fromC] = piece
+  grid[toR][toC] = savedTarget
+  if epR then
+    grid[epR][epC] = epVictim
+  end
+  return not inCheck
+end
+
+local function hasAnyLegalMove(isWhite)
+  for r = 1, 8 do
+    for c = 1, 8 do
+      local p = grid[r][c]
+      if p and isWhitePiece(p) == isWhite then
+        for tr = 1, 8 do
+          for tc = 1, 8 do
+            if isLegalMove(r, c, tr, tc) then
+              return true
+            end
+          end
+        end
+      end
+    end
+  end
+  return false
+end
+
+local function checkGameState()
+  local whiteToMove = (turn == "white")
+  if not hasAnyLegalMove(whiteToMove) then
+    gameOver = true
+    if isKingInCheck(whiteToMove) then
+      local winner = whiteToMove and "Black" or "White"
+      gameResult = "Checkmate! " .. winner .. " wins"
+    else
+      gameResult = "Stalemate! Draw"
+    end
+  end
+end
+
 function love.load()
   love.graphics.setDefaultFilter("nearest", "nearest")
 
@@ -367,6 +450,8 @@ function love.load()
 end
 
 function love.mousepressed(x, y, button)
+  if gameOver then return end
+
   if button ~= 1 then return end
 
   if promotion then
@@ -381,6 +466,7 @@ function love.mousepressed(x, y, button)
         grid[promotion.row][promotion.col] = newCode
         promotion = nil
         turn = (turn == "white") and "black" or "white"
+        checkGameState()
         return
       end
     end
@@ -406,7 +492,7 @@ function love.mousepressed(x, y, button)
       return
     end
 
-    if canMove(selected.row, selected.col, row, col) then
+    if isLegalMove(selected.row, selected.col, row, col) then
       local fromR, fromC = selected.row, selected.col
       local moving = grid[fromR][fromC]
       local kind = string.lower(moving)
@@ -463,6 +549,7 @@ function love.mousepressed(x, y, button)
         promotion = {row = row, col = col, white = (moving == "P")}
       else
         turn = (turn == "white") and "black" or "white"
+        checkGameState()
       end
     else
       selected = nil
@@ -525,6 +612,13 @@ function love.draw()
         piecesSet:draw(code, rx, startY, cellW, boxH - 20, 1.0)
       end
       love.graphics.setColor(1, 1, 1, 1)
+    end
+
+    if gameOver then
+      love.graphics.setColor(0, 0, 0, 0.65)
+      love.graphics.rectangle("fill", 0, 290, 640, 60)
+      love.graphics.setColor(1, 1, 1, 1)
+      love.graphics.printf(gameResult, 0, 312, 640, "center")
     end
   end
 end
