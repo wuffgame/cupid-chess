@@ -8,6 +8,11 @@ local drawX, drawY = 0, 0
 local selected = nil
 local turn = "white"
 
+local legalMoves = {}
+local highlighted = {}
+local arrows = {}
+local rightDragStart = nil
+
 local grid = {
   {"r", "n", "b", "q", "k", "b", "n", "r"},
   {"p", "p", "p", "p", "p", "p", "p", "p"},
@@ -437,6 +442,71 @@ local function checkGameState()
   end
 end
 
+local function updateLegalMoves()
+  legalMoves = {}
+  if not selected then return end
+
+  local sr, sc = selected.row, selected.col
+  local moving = grid[sr][sc]
+  if not moving then return end
+
+  for r = 1, 8 do
+    for c = 1, 8 do
+      if isLegalMove(sr,sc, r, c) then
+        local isEp = (string.lower(moving) == "p" and enPassant and r == enPassant.targetRow and c == enPassant.targetCol and grid[r][c] == nil)
+        local isCapture = (grid[r][c] ~= nil) or isEp
+        table.insert(legalMoves, {row = r, col = c, isCapture = isCapture})
+      end
+    end
+  end
+end
+
+local function toggleHighlight(row, col)
+  local key = row .. "," .. col
+  if highlighted[key] then
+    highlighted[key] = nil
+  else
+    highlighted[key] = true
+  end
+end
+
+local function toggleArrow(fromR, fromC, toR, toC)
+  for i, a in ipairs(arrows) do
+    if a.fromR == fromR and a.fromC == fromC and a.toR == toR and a.toC == toC then
+      table.remove(arrows, i)
+      return
+    end
+  end
+  table.insert(arrows, {fromR = fromR, fromC = fromC, toR = toR, toC = toC})
+end
+
+local function drawArrow(x1, y1, x2, y2, cellW)
+  local dx = x2 - x1
+  local dy = y2 - y1
+  local len = math.sqrt(dx * dx + dy * dy)
+  if len < 1 then return end
+
+  local ux, uy = dx / len, dy / len
+  local headLen = cellW * 0.34
+  local headW = cellW * 0.24
+  local lineEndX = x2 - ux * (headLen * 0.7)
+  local lineEndY = y2 - uy * (headLen * 0.7)
+
+  love.graphics.setColor(0.96, 0.65, 0.14, 0.8)
+  love.graphics.setLineWidth(cellW * 0.16)
+  love.graphics.line(x1, y1, lineEndX, lineEndY)
+
+  local px, py = -uy, ux
+  local p1x = x2 - ux * headLen + px * headW
+  local p1y = y2 - uy * headLen + py * headW
+  local p2x = x2 - ux * headLen - px * headW
+  local p2y = y2 - uy * headLen - py * headW
+  love.graphics.polygon("fill", x2, y2, p1x, p1y, p2x, p2y)
+
+  love.graphics.setLineWidth(1)
+  love.graphics.setColor(1, 1, 1, 1)
+end
+
 function love.load()
   love.graphics.setDefaultFilter("nearest", "nearest")
 
@@ -452,7 +522,18 @@ end
 function love.mousepressed(x, y, button)
   if gameOver then return end
 
+  if button == 2 then
+    local row, col = screenToCell(x, y)
+    if row then
+      rightDragStart = {row = row, col = col}
+    end
+    return
+  end
+
   if button ~= 1 then return end
+
+  highlighted = {}
+  arrows = {}
 
   if promotion then
     local bx, by, boxW, boxH, cellW, cellH = getPromotionRect()
@@ -476,6 +557,7 @@ function love.mousepressed(x, y, button)
   local row, col = screenToCell(x, y)
   if not row then
     selected = nil
+    legalMoves = {}
     return
   end
 
@@ -484,11 +566,13 @@ function love.mousepressed(x, y, button)
   if selected then
     if selected.row == row and selected.col == col then
       selected = nil
+      legalMoves = {}
       return
     end
 
     if isOwnPawn(clickedCode, turn) then
       selected = {row = row, col = col}
+      updateLegalMoves()
       return
     end
 
@@ -545,6 +629,7 @@ function love.mousepressed(x, y, button)
       end
 
       selected = nil
+      legalMoves = {}
       if (moving == "P" and row == 1) or (moving == "p" and row == 8) then
         promotion = {row = row, col = col, white = (moving == "P")}
       else
@@ -553,12 +638,27 @@ function love.mousepressed(x, y, button)
       end
     else
       selected = nil
+      legalMoves = {}
     end
   else
     if isOwnPawn(clickedCode, turn) then
       selected = {row = row, col = col}
+      updateLegalMoves()
     end
   end
+end
+
+function love.mousereleased(x, y, button)
+  if button ~= 2 or not rightDragStart then return end
+  local row, col = screenToCell(x, y)
+  if row then
+    if row == rightDragStart.row and col == rightDragStart.col then
+      toggleHighlight(row, col)
+    else
+      toggleArrow(rightDragStart.row, rightDragStart.col, row, col)
+    end
+  end
+  rightDragStart = nil
 end
 
 function love.draw()
@@ -570,6 +670,30 @@ function love.draw()
     local gx, gy, gw, gh = chessBoard:getGridRect(drawX, drawY)
     local cellW = gw / 8
     local cellH = gh / 8
+
+    for key in pairs(highlighted) do
+      local r, c = key:match("(%d+),(%d+)")
+      r, c = tonumber(r), tonumber(c)
+      local hx = gx + (c - 1) * cellW
+      local hy = gy + (r - 1) * cellH
+      love.graphics.setColor(0.92, 0.28, 0.25, 0.55)
+      love.graphics.rectangle("fill", hx, hy, cellW, cellH)
+    end
+    love.graphics.setColor(1, 1, 1, 1)
+
+    for _, m in ipairs(legalMoves) do
+      local cx = gx + (m.col - 0.5) * cellW
+      local cy = gy + (m.row - 0.5) * cellH
+      love.graphics.setColor(0, 0, 0, 0.28)
+      if m.isCapture then
+        love.graphics.setLineWidth(cellW * 0.1)
+        love.graphics.circle("line", cx, cy, cellW * 0.42)
+        love.graphics.setLineWidth(1)
+      else
+        love.graphics.circle("fill", cx, cy, cellW * 0.16)
+      end
+    end
+    love.graphics.setColor(1, 1, 1, 1)
 
     if selected then
       local sx = gx + (selected.col - 1) * cellW
@@ -592,6 +716,15 @@ function love.draw()
       end
     end
     love.graphics.setColor(1, 1, 1, 1)
+
+    for _, a in ipairs(arrows) do
+      local x1 = gx + (a.fromC - 0.5) * cellW
+      local y1 = gy + (a.fromR - 0.5) * cellH
+      local x2 = gx + (a.toC - 0.5) * cellW
+      local y2 = gy + (a.toR - 0.5) * cellH
+      drawArrow(x1, y1, x2, y2, cellW)
+    end
+
     love.graphics.print("Turn: " .. (turn == "white" and "White" or "Black"), 10, 10)
 
     if promotion then
