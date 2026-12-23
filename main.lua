@@ -3,10 +3,14 @@ local Pieces = require("pieces")
 
 local chessBoard
 local piecesSet
+local executeMove
+local tryExecute
 local drawX, drawY = 0, 0
 
 local selected = nil
 local turn = "white"
+
+local premove = nil
 
 local legalMoves = {}
 local highlighted = {}
@@ -554,10 +558,102 @@ function love.load()
   piecesSet = Pieces.new("assets/WhitePieces.png", "assets/BlackPieces.png")
 end
 
+local function executeMove(fromR, fromC, toR, toC, autoQueen)
+  local moving = grid[fromR][fromC]
+  if not moving then return false end
+  local kind = string.lower(moving)
+
+  if kind == "p" and enPassant and toR == enPassant.targetRow and toC == enPassant.targetCol and grid[toR][toC] == nil then
+    local victim = grid[enPassant.victimRow][enPassant.victimCol]
+    if victim then
+      local victimColor = isWhitePiece(victim) and "white" or "black"
+      table.insert(captured[victimColor], victim)
+    end
+    grid[enPassant.victimRow][enPassant.victimCol] = nil
+  end
+
+  if kind == "k" and fromC == 5 and math.abs(toC - fromC) == 2 then
+    if toC == 7 then
+      grid[toR][6] = grid[toR][8]
+      grid[toR][8] = nil
+    elseif toC == 3 then
+      grid[toR][4] = grid[toR][1]
+      grid[toR][1] = nil
+    end
+  end
+
+  local targetPiece = grid[toR][toC]
+  if targetPiece then
+    local targetColor = isWhitePiece(targetPiece) and "white" or "black"
+    table.insert(captured[targetColor], targetPiece)
+  end
+
+  clockStarted = true
+
+  grid[toR][toC] = moving
+  grid[fromR][fromC] = nil
+
+  if moving == "K" then castlingRights.wKing = false
+  elseif moving == "k" then castlingRights.bKing = false
+  elseif moving == "R" and fromR == 8 and fromC == 1 then castlingRights.wRookA = false
+  elseif moving == "R" and fromR == 8 and fromC == 8 then castlingRights.wRookH = false
+  elseif moving == "r" and fromR == 1 and fromC == 1 then castlingRights.bRookA = false
+  elseif moving == "r" and fromR == 1 and fromC == 8 then castlingRights.bRookH = false
+  end
+
+  if toR == 8 and toC == 1 then castlingRights.wRookA = false end
+  if toR == 8 and toC == 8 then castlingRights.wRookH = false end
+  if toR == 1 and toC == 1 then castlingRights.bRookA = false end
+  if toR == 1 and toC == 8 then castlingRights.bRookH = false end
+
+  if kind == "p" and math.abs(toR - fromR) == 2 then
+    enPassant = {
+      targetRow = (toR + fromR) / 2,
+      targetCol = toC,
+      victimRow = toR,
+      victimCol = toC,
+    }
+  else
+    enPassant = nil
+  end
+
+  selected = nil
+  legalMoves = {}
+
+  if (moving == "P" and toR == 1) or (moving == "p" and toR == 8) then
+    if autoQueen then
+      grid[toR][toC] = (moving == "P") and "Q" or "q"
+      turn = (turn == "white") and "black" or "white"
+      checkGameState()
+    else
+      promotion = {row = toR, col = toC, white = (moving == "P")}
+    end
+  else
+    turn = (turn == "white") and "black" or "white"
+    checkGameState()
+  end
+  return true
+end
+
+local function tryExecute()
+  if not premove or gameOver or promotion then return end
+
+  local p = premove
+  local piece = grid[p.fromR][p.fromC]
+
+  if piece and isOwnPawn(piece, turn) and isLegalMove(p.fromR, p.fromC, p.toR, p.toC) then
+    premove = nil
+    executeMove(p.fromR, p.fromC, p.toR, p.toC, true)
+  else
+    premove = nil
+  end
+end
+
 function love.mousepressed(x, y, button)
   if gameOver then return end
 
   if button == 2 then
+    premove = nil
     local row, col = screenToCell(x, y)
     if row then
       rightDragStart = {row = row, col = col}
@@ -583,6 +679,7 @@ function love.mousepressed(x, y, button)
         promotion = nil
         turn = (turn == "white") and "black" or "white"
         checkGameState()
+        tryExecute()
         return
       end
     end
@@ -597,105 +694,53 @@ function love.mousepressed(x, y, button)
   end
 
   local clickedCode = grid[row][col]
+  local isCurrentTurnPiece = isOwnPawn(clickedCode, turn)
+  local opponentTurn = (turn == "white") and "black" or "white"
+  local isOpponentPiece = isOwnPawn(clickedCode, opponentTurn)
 
   if selected then
+    local selCode = grid[selected.row][selected.col]
+    local selectedIsMine = isOwnPawn(selCode, turn)
+
     if selected.row == row and selected.col == col then
       selected = nil
       legalMoves = {}
+      premove = nil
       return
     end
 
-    if isOwnPawn(clickedCode, turn) then
-      selected = {row = row, col = col}
-      updateLegalMoves()
-      return
-    end
-
-    if isLegalMove(selected.row, selected.col, row, col) then
-      local fromR, fromC = selected.row, selected.col
-      local moving = grid[fromR][fromC]
-      local kind = string.lower(moving)
-
-      if kind == "p" and enPassant and row == enPassant.targetRow and col == enPassant.targetCol and grid[row][col] == nil then
-        grid[enPassant.victimRow][enPassant.victimCol] = nil
+    if selectedIsMine then
+      if isCurrentTurnPiece then
+        selected = {row = row, col = col}
+        updateLegalMoves()
+        return
       end
 
-      if kind == "k" and fromC == 5 and math.abs(col - fromC) == 2 then
-        if col == 7 then
-          grid[row][6] = grid[row][8]
-          grid[row][8] = nil
-        elseif col == 3 then
-          grid[row][4] = grid[row][1]
-          grid[row][1] = nil
-        end
-      end
-
-      if kind == "p" and enPassant and row == enPassant.targetRow and col == enPassant.targetCol and grid[row][col] == nil then
-        local victim = grid[enPassant.victimRow][enPassant.victimCol]
-        if victim then
-          local victimColor = isWhitePiece(victim) and "white" or "black"
-          table.insert(captured[victimColor], victim)
-        end
-        grid[enPassant.victimRow][enPassant.victimCol] = nil
-      end
-
-      local targetPiece = grid[row][col]
-      if targetPiece then
-        local targetColor = isWhitePiece(targetPiece) and "white" or "black"
-        table.insert(captured[targetColor], targetPiece)
-      end
-
-      clockStarted = true
-
-      grid[row][col] = moving
-      grid[fromR][fromC] = nil
-
-      if moving == "K" then
-        castlingRights.wKing = false
-      elseif moving == "k" then
-        castlingRights.bKing = false
-      elseif moving == "R" and fromR == 8 and fromC == 1 then
-        castlingRights.wRookA = false
-      elseif moving == "R" and fromR == 8 and fromC == 8 then
-        castlingRights.wRookH = false
-      elseif moving == "r" and fromR == 1 and fromC == 1 then
-        castlingRights.bRookA = false
-      elseif moving == "r" and fromR == 1 and fromC == 8 then
-        castlingRights.bRookH = false
-      end
-
-      if row == 8 and col == 1 then castlingRights.wRookA = false end
-      if row == 8 and col == 8 then castlingRights.wRookH = false end
-      if row == 1 and col == 1 then castlingRights.bRookA = false end
-      if row == 1 and col == 8 then castlingRights.bRookH = false end
-
-      if kind == "p" and math.abs(row - fromR) == 2 then
-        enPassant = {
-          targetRow = (row + fromR) / 2,
-          targetCol = col,
-          victimRow = row,
-          victimCol = col,
-        }
+      if isLegalMove(selected.row, selected.col, row, col) then
+        executeMove(selected.row, selected.col, row, col, false)
+        tryExecute()
       else
-        enPassant = nil
-      end
-
-      selected = nil
-      legalMoves = {}
-      if (moving == "P" and row == 1) or (moving == "p" and row == 8) then
-        promotion = {row = row, col = col, white = (moving == "P")}
-      else
-        turn = (turn == "white") and "black" or "white"
-        checkGameState()
+        selected = nil
+        legalMoves = {}
       end
     else
+      if isOpponentPiece then
+        selected = {row = row, col = col}
+        legalMoves = {}
+        return
+      end
+
+      premove = {fromR = selected.row, fromC = selected.col, toR = row, toC = col}
       selected = nil
       legalMoves = {}
     end
   else
-    if isOwnPawn(clickedCode, turn) then
+    if isCurrentTurnPiece then
       selected = {row = row, col = col}
       updateLegalMoves()
+    elseif isOpponentPiece then
+      selected = {row = row, col = col}
+      legalMoves = {}
     end
   end
 end
@@ -785,6 +830,17 @@ function love.draw()
       end
     end
     love.graphics.setColor(1, 1, 1, 1)
+
+    if premove then
+      love.graphics.setColor(0.95, 0.35, 0.45, 0.45)
+      local fx = gx + (premove.fromC - 1) * cellW
+      local fy = gy + (premove.fromR - 1) * cellH
+      local tx = gx + (premove.toC - 1) * cellW
+      local ty = gy + (premove.toR - 1) * cellH
+      love.graphics.rectangle("fill", fx, fy, cellW, cellH)
+      love.graphics.rectangle("fill", tx, ty, cellW, cellH)
+      love.graphics.setColor(1, 1, 1, 1)
+    end
 
     if selected then
       local sx = gx + (selected.col - 1) * cellW
