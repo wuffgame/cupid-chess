@@ -13,6 +13,26 @@ local highlighted = {}
 local arrows = {}
 local rightDragStart = nil
 
+local clocks = {
+  white = 300,
+  black = 300,
+}
+local clockStarted = false
+
+local captured = {
+  white = {},
+  black = {},
+}
+
+local PIECE_VALUES = {p = 1, n = 3, b = 3, r = 5, q = 9}
+
+local function formatClock(seconds)
+  seconds = math.max(0, math.ceil(seconds))
+  local m = math.floor(seconds / 60)
+  local s = seconds % 60
+  return string.format("%d:%02d", m, s)
+end
+
 local grid = {
   {"r", "n", "b", "q", "k", "b", "n", "r"},
   {"p", "p", "p", "p", "p", "p", "p", "p"},
@@ -132,6 +152,21 @@ local function isOwnPawn(code, currentTurn)
   else
     return isBlackPiece(code)
   end
+end
+
+local function getMaterialAdvantage(forWhite)
+    local wSum, bSum = 0, 0
+  for r = 1, 8 do
+    for c = 1, 8 do
+      local code = grid[r][c]
+      if code then
+        local val = PIECE_VALUES[string.lower(code)] or 0
+        if isWhitePiece(code) then wSum = wSum + val else bSum = bSum + val end
+      end
+    end
+  end
+  local diff = forWhite and (wSum - bSum) or (bSum - wSum)
+  return diff > 0 and ("+" .. diff) or nil
 end
 
 local function screenToCell(mx, my)
@@ -595,6 +630,23 @@ function love.mousepressed(x, y, button)
         end
       end
 
+      if kind == "p" and enPassant and row == enPassant.targetRow and col == enPassant.targetCol and grid[row][col] == nil then
+        local victim = grid[enPassant.victimRow][enPassant.victimCol]
+        if victim then
+          local victimColor = isWhitePiece(victim) and "white" or "black"
+          table.insert(captured[victimColor], victim)
+        end
+        grid[enPassant.victimRow][enPassant.victimCol] = nil
+      end
+
+      local targetPiece = grid[row][col]
+      if targetPiece then
+        local targetColor = isWhitePiece(targetPiece) and "white" or "black"
+        table.insert(captured[targetColor], targetPiece)
+      end
+
+      clockStarted = true
+
       grid[row][col] = moving
       grid[fromR][fromC] = nil
 
@@ -661,6 +713,45 @@ function love.mousereleased(x, y, button)
   rightDragStart = nil
 end
 
+local function drawPlayerBar(x, y, w, h, side, isActive)
+  local isWhite = (side == "white")
+  local label = isWhite and "White" or "Black"
+  local capturedList = captured[side]
+  local adv = getMaterialAdvantage(isWhite)
+
+  love.graphics.setColor(0.14, 0.15, 0.18, 0.95)
+  love.graphics.rectangle("fill", x, y, w, h, 5, 5)
+
+  if isActive and not gameOver then
+    love.graphics.setColor(0.45, 0.78, 0.35, 0.95)
+    love.graphics.setLineWidth(2)
+    love.graphics.rectangle("line", x, y, w, h, 5, 5)
+    love.graphics.setLineWidth(1)
+  end
+
+  love.graphics.setColor(0.92, 0.93, 0.95, 1)
+  love.graphics.print(label .. (adv and (" " .. adv) or ""), x + 10, y + 8)
+
+  if piecesSet and #capturedList > 0 then
+    local iconSize = h - 8
+    local step = iconSize * 0.62
+    local startX = x + 95
+    for i, code in ipairs(capturedList) do
+      local ix = startX + (i - 1) * step
+      piecesSet:draw(code, ix, y + 4, iconSize, iconSize, 1.0)
+    end
+  end
+
+  local clockW = 74
+  local cx = x + w - clockW - 8
+  local cy = y + 5
+  love.graphics.setColor(isActive and 0.95 or 0.25, isActive and 0.95 or 0.26, isActive and 0.95 or 0.30, 1)
+  love.graphics.rectangle("fill", cx, cy, clockW, h - 10, 4, 4)
+  love.graphics.setColor(isActive and 0.1 or 0.9, isActive and 0.1 or 0.9, isActive and 0.1 or 0.9, 1)
+  love.graphics.printf(formatClock(clocks[side]), cx, cy + 4, clockW, "center")
+  love.graphics.setColor(1, 1, 1, 1)
+end
+
 function love.draw()
   if chessBoard then
     chessBoard:draw(drawX, drawY)
@@ -725,7 +816,15 @@ function love.draw()
       drawArrow(x1, y1, x2, y2, cellW)
     end
 
-    love.graphics.print("Turn: " .. (turn == "white" and "White" or "Black"), 10, 10)
+    if chessBoard then
+      local bw, bh = chessBoard:getDrawSize()
+      local barH = 34
+      local topY = math.max(4, drawY - barH - 6)
+      local botY = math.min(640 - barH - 4, drawY + bh + 6)
+
+      drawPlayerBar(drawX, topY, bw, barH, "black", turn == "black")
+      drawPlayerBar(drawX, botY, bw, barH, "white", turn == "white")
+    end
 
     if promotion then
       love.graphics.setColor(0, 0, 0, 0.55)
@@ -752,6 +851,26 @@ function love.draw()
       love.graphics.rectangle("fill", 0, 290, 640, 60)
       love.graphics.setColor(1, 1, 1, 1)
       love.graphics.printf(gameResult, 0, 312, 640, "center")
+    end
+  end
+end
+
+function love.update(dt)
+  if gameOver or promotion or not clockStarted then return end
+
+  if turn == "white" then
+    clocks.white = clocks.white - dt
+    if clocks.white <= 0 then
+      clocks.white = 0
+      gameOver = true
+      gameResult = "Time out!!! Black wins!!!"
+    end
+  else
+    clocks.black = clocks.black - dt
+    if clocks.black <= 0 then
+      clocks.black = 0
+      gameOver = true
+      gameResult = "Time out!!! White wins!!!"
     end
   end
 end
