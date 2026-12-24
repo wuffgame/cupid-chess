@@ -7,6 +7,10 @@ local executeMove
 local tryExecute
 local drawX, drawY = 0, 0
 
+local Bot = require("bot")
+local blackBot = Bot.new("easy")
+local botEnabled = true
+
 local selected = nil
 local turn = "white"
 
@@ -913,6 +917,23 @@ end
 
 function love.update(dt)
   if gameOver or promotion or not clockStarted then return end
+
+  if not gameOver and not promotion and botEnabled and turn == "black" then
+    blackBot.timer = blackBot.timer + dt
+    if blackBot.timer >= blackBot:getConfig().thinkTime then
+      blackBot.timer = 0
+      local ctx = {
+        grid = grid,
+        isWhitePiece = isWhitePiece,
+        isLegalMove = isLegalMove,
+      }
+      local move = blackBot:chooseMove(ctx, false)
+      if move then
+        executeMove(move.fromR, move.fromC, move.toR, move.toC, true)
+        tryExecute()
+      end
+    end
+  end
 
   if turn == "white" then
     clocks.white = clocks.white - dt
