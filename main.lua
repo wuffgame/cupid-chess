@@ -1,3 +1,5 @@
+-- Usunąć premovowanie dla pionków bota!!!
+
 local Board = require("board")
 local Pieces = require("pieces")
 
@@ -8,7 +10,7 @@ local tryExecute
 local drawX, drawY = 0, 0
 
 local Bot = require("bot")
-local blackBot = Bot.new("easy")
+local blackBot = Bot.new("extreme")
 local botEnabled = true
 
 local selected = nil
