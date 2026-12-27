@@ -47,18 +47,28 @@ function Board:draw(x, y)
   end
 end
 
-function Board:getGridRect(drawX, drawY)
-    local g = self.grid
-    if not g then
-        local w, h = self:getDrawSize()
-        return drawX, drawY, w, h
-    end
+function Board:getGridRect(drawX, drawY, flipped)
+  local g = self.grid
+  if not g then
+    local w, h = self:getDrawSize()
+    return drawX, drawY, w, h
+  end
 
+  if flipped then
+    local invX = self.width - (g.x + g.w)
+    local invY = self.height - (g.y + g.h)
     return
-        drawX + g.x * self.scale,
-        drawY + g.y * self.scale,
-        g.w * self.scale,
-        g.h * self.scale
+      drawX + invX * self.scale,
+      drawY + invY * self.scale,
+      g.w * self.scale,
+      g.h * self.scale
+  end
+
+  return
+    drawX + g.x * self.scale,
+    drawY + g.y * self.scale,
+    g.w * self.scale,
+    g.h * self.scale
 end
 
 return Board

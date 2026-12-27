@@ -10,7 +10,16 @@ local drawX, drawY = 0, 0
 local Bot = require("bot")
 local blackBot = Bot.new("extreme")
 local botEnabled = true
+
+local gameState = "menu"
+local playerSide = "white"
 local botSide = "black"
+
+local MENU_LEVELS = {"easy", "medium", "hard", "extreme"}
+local MENU_TIMES = {1, 3, 5, 10}
+local selectedLevelIdx = 2
+local selectedTimeIdx = 3
+local selectedColor = "white"
 
 local selected = nil
 local turn = "white"
@@ -34,6 +43,108 @@ local captured = {
 }
 
 local PIECE_VALUES = {p = 1, n = 3, b = 3, r = 5, q = 9}
+
+local function startNewGame()
+  local level = MENU_LEVELS[selectedLevelIdx] or "medium"
+  local mins = MENU_TIMES[selectedTimeIdx] or 5
+
+  playerSide = selectedColor
+  botSide = (playerSide == "white") and "black" or "white"
+  botEnabled = true
+
+  blackBot:setLevel(level)
+  blackBot.timer = 0
+
+  grid = {
+    {"r", "n", "b", "q", "k", "b", "n", "r"},
+    {"p", "p", "p", "p", "p", "p", "p", "p"},
+    {nil, nil, nil, nil, nil, nil, nil, nil},
+    {nil, nil, nil, nil, nil, nil, nil, nil},
+    {nil, nil, nil, nil, nil, nil, nil, nil},
+    {nil, nil, nil, nil, nil, nil, nil, nil},
+    {"P", "P", "P", "P", "P", "P", "P", "P"},
+    {"R", "N", "B", "Q", "K", "B", "N", "R"},
+  }
+
+  castlingRights = {
+    wKing = true, wRookA = true, wRookH = true, bKing = true, bRookA = true, bRookH = true,
+  }
+  enPassant = nil
+  selected = nil
+  premove = nil
+  legalMoves = {}
+  highlighted = {}
+  arrows = {}
+  promotion = nil
+  gameOver = false
+  gameResult = ""
+
+  clocks.white = mins * 60
+  clocks.black = mins * 60
+  clockStarted = false
+  captured.white = {}
+  captured.black = {}
+  turn = "white"
+  gameState = "playing"
+end
+
+local function getMenuLayout()
+  local panelW, panelH = 440, 340
+  local px = (640 - panelW) * 0.5
+  local py = (640 - panelH) * 0.5
+  return px, py, panelW, panelH
+end
+
+local function drawButton(x, y, w, h, label, active, disabled)
+  if disabled then
+    love.graphics.setColor(0.12, 0.13, 0.15, 0.75)
+    love.graphics.rectangle("fill", x, y, w, h, 6, 6)
+    love.graphics.setColor(0.32, 0.34, 0.38, 0.7)
+    love.graphics.rectangle("line", x, y, w, h, 6, 6)
+    love.graphics.setColor(0.50, 0.52, 0.56, 0.85)
+    love.graphics.printf(label, x, y + (h - 14) * 0.5, w, "center")
+    return
+  end
+
+  love.graphics.setColor(active and 0.30 or 0.18, active and 0.62 or 0.19, active and 0.34 or 0.23, 0.96)
+  love.graphics.rectangle("fill", x, y, w, h, 6, 6)
+  love.graphics.setColor(active and 0.75 or 0.45, active and 0.95 or 0.48, active and 0.75 or 0.52, 0.9)
+  love.graphics.rectangle("line", x, y, w, h, 6, 6)
+  love.graphics.setColor(0.96, 0.97, 0.98, 1)
+  love.graphics.printf(label, x, y + (h - 14) * 0.5, w, "center")
+end
+
+local function drawMenu()
+  love.graphics.setColor(0.06, 0.07, 0.09, 0.92)
+  love.graphics.rectangle("fill", 0, 0, 640, 640)
+
+  local px, py, pw, ph = getMenuLayout()
+  love.graphics.setColor(0.13, 0.14, 0.17, 0.98)
+  love.graphics.rectangle("fill", px, py, pw, ph, 10, 10)
+  love.graphics.setColor(1, 1, 1, 1)
+  love.graphics.printf("NEW GAME", px, py + 18, pw, "center")
+
+  love.graphics.print("Bot level:", px + 24, py + 58)
+  local bw = (pw - 48 - 24) / 4
+  for i, lvl in ipairs(MENU_LEVELS) do
+    local bx = px + 24 + (i - 1) * (bw + 8)
+    drawButton(bx, py + 82, bw, 36, lvl, i == selectedLevelIdx)
+  end
+
+  love.graphics.print("Time (min):", px + 24, py + 134)
+  for i, mins in ipairs(MENU_TIMES) do
+    local bx = px + 24 + (i - 1) * (bw + 8)
+    drawButton(bx, py + 158, bw, 36, mins .. "m", i == selectedTimeIdx)
+  end
+
+  love.graphics.print("Your side:", px + 24, py + 210)
+  local cw = (pw - 48 - 12) / 2
+  local allowBlack = false
+  drawButton(px + 24, py + 234, cw, 38, "White", selectedColor == "white", false)
+  drawButton(px + 24 + cw + 12, py + 234, cw, 38, "Black (WIP)", selectedColor == "black", not allowBlack)
+
+  drawButton(px + 24, py + 286, pw - 48, 40, "START GAME", true)
+end
 
 local function formatClock(seconds)
   seconds = math.max(0, math.ceil(seconds))
@@ -178,6 +289,20 @@ local function getMaterialAdvantage(forWhite)
   return diff > 0 and ("+" .. diff) or nil
 end
 
+local function isBoardFlipped()
+  return playerSide == "black"
+end
+
+local function viewToGrid(row, col)
+  if not isBoardFlipped() then return row, col end
+  return 9 - row, 9 - col
+end
+
+local function gridToView(row, col)
+  if not isBoardFlipped() then return row, col end
+  return 9 - row, 9 - col
+end
+
 local function screenToCell(mx, my)
   if not chessBoard then return nil end
 
@@ -189,11 +314,11 @@ local function screenToCell(mx, my)
   local cellW = gw / 8
   local cellH = gh / 8
 
-  local col = math.floor((mx - gx) / cellW) + 1
-  local row = math.floor((my - gy) / cellH) + 1
+  local vCol = math.floor((mx - gx) / cellW) + 1
+  local vRow = math.floor((my - gy) / cellH) + 1
 
-  if row >= 1 and row <= 8 and col >= 1 and col <= 8 then
-    return row, col
+  if vRow >= 1 and vRow <= 8 and vCol >= 1 and vCol <= 8 then
+    return viewToGrid(vRow, vCol)
   end
 
   return nil
@@ -672,6 +797,46 @@ local function isBotPiece(code)
 end
 
 function love.mousepressed(x, y, button)
+  if gameState == "menu" then
+    if button ~= 1 then return end
+    local px, py, pw = getMenuLayout()
+    local bw = (pw - 48 - 24) / 4
+
+    for i = 1, #MENU_LEVELS do
+      local bx = px + 24 + (i - 1) * (bw + 8)
+      if x >= bx and x <= bx + bw and y >= py + 82 and y <= py + 118 then
+        selectedLevelIdx = i
+        return
+      end
+    end
+
+    for i = 1, #MENU_TIMES do
+      local bx = px + 24 + (i - 1) * (bw + 8)
+      if x >= bx and x <= bx + bw and y >= py + 158 and y <= py + 194 then
+        selectedTimeIdx = i
+        return
+      end
+    end
+
+    local cw = (pw - 48 - 12) / 2
+    if y >= py + 234 and y <= py + 272 then
+      if x >= px + 24 and x <= px + 24 + cw then
+        selectedColor = "white"
+        return
+      end
+      if x >= px + 24 + cw + 12 and x <= px + pw - 24 then
+        selectedColor = "white"
+        return
+      end
+    end
+
+    if x >= px + 24 and x <= px + pw - 24 and y >= py + 286 and y <= py + 326 then
+      startNewGame()
+    end
+    return
+  end
+
+
   if gameOver then return end
 
   if button == 2 then
@@ -828,7 +993,7 @@ end
 
 function love.draw()
   if chessBoard then
-    chessBoard:draw(drawX, drawY)
+    chessBoard:draw(drawX, drawY, isBoardFlipped())
   end
 
   if piecesSet and chessBoard then
@@ -837,18 +1002,18 @@ function love.draw()
     local cellH = gh / 8
 
     for key in pairs(highlighted) do
-      local r, c = key:match("(%d+),(%d+)")
-      r, c = tonumber(r), tonumber(c)
-      local hx = gx + (c - 1) * cellW
-      local hy = gy + (r - 1) * cellH
+      local vr, vc = gridToView(r, c)
+      local hx = gx + (vc - 1) * cellW
+      local hy = gy + (vr - 1) * cellH
       love.graphics.setColor(0.92, 0.28, 0.25, 0.55)
       love.graphics.rectangle("fill", hx, hy, cellW, cellH)
     end
     love.graphics.setColor(1, 1, 1, 1)
 
     for _, m in ipairs(legalMoves) do
-      local cx = gx + (m.col - 0.5) * cellW
-      local cy = gy + (m.row - 0.5) * cellH
+      local vr, vc = gridToView(m.row, m.col)
+      local cx = gx + (vc - 0.5) * cellW
+      local cy = gy + (vr - 0.5) * cellH
       love.graphics.setColor(0, 0, 0, 0.28)
       if m.isCapture then
         love.graphics.setLineWidth(cellW * 0.1)
@@ -862,18 +1027,21 @@ function love.draw()
 
     if premove then
       love.graphics.setColor(0.95, 0.35, 0.45, 0.45)
-      local fx = gx + (premove.fromC - 1) * cellW
-      local fy = gy + (premove.fromR - 1) * cellH
-      local tx = gx + (premove.toC - 1) * cellW
-      local ty = gy + (premove.toR - 1) * cellH
+      local vfr, vfc = gridToView(premove.fromR, premove.fromC)
+      local vtr, vtc = gridToView(premove.toR, premove.toC)
+      local fx = gx + (vfc - 1) * cellW
+      local fy = gy + (vfr - 1) * cellH
+      local tx = gx + (vtc - 1) * cellW
+      local ty = gy + (vtr - 1) * cellH
       love.graphics.rectangle("fill", fx, fy, cellW, cellH)
       love.graphics.rectangle("fill", tx, ty, cellW, cellH)
       love.graphics.setColor(1, 1, 1, 1)
     end
 
     if selected then
-      local sx = gx + (selected.col - 1) * cellW
-      local sy = gy + (selected.row - 1) * cellH
+      local vsr, vsc = gridToView(selected.row, selected.col)
+      local sx = gx + (vsc - 1) * cellW
+      local sy = gy + (vsr - 1) * cellH
       love.graphics.setColor(0.2, 0.85, 0.3, 0.4)
       love.graphics.rectangle("fill", sx, sy, cellW, cellH)
       love.graphics.setColor(1, 1, 1, 1)
@@ -884,8 +1052,9 @@ function love.draw()
         for col = 1, 8 do
           local code = grid[row][col]
           if code then
-            local px = gx + (col - 1) * cellW
-            local py = gy + (row - 1) * cellH
+            local vr, vc = gridToView(row, col)
+            local px = gx + (vc - 1) * cellW
+            local py = gy + (vr - 1) * cellH
             piecesSet:draw(code, px, py, cellW, cellH, 1.35)
           end
         end
@@ -894,10 +1063,12 @@ function love.draw()
     love.graphics.setColor(1, 1, 1, 1)
 
     for _, a in ipairs(arrows) do
-      local x1 = gx + (a.fromC - 0.5) * cellW
-      local y1 = gy + (a.fromR - 0.5) * cellH
-      local x2 = gx + (a.toC - 0.5) * cellW
-      local y2 = gy + (a.toR - 0.5) * cellH
+      local vr1, vc1 = gridToView(a.fromR, a.fromC)
+      local vr2, vc2 = gridToView(a.toR, a.toC)
+      local x1 = gx + (vc1 - 0.5) * cellW
+      local y1 = gy + (vr1 - 0.5) * cellH
+      local x2 = gx + (vc2 - 0.5) * cellW
+      local y2 = gy + (vr2 - 0.5) * cellH
       drawArrow(x1, y1, x2, y2, cellW)
     end
 
@@ -907,8 +1078,10 @@ function love.draw()
       local topY = math.max(4, drawY - barH - 6)
       local botY = math.min(640 - barH - 4, drawY + bh + 6)
 
-      drawPlayerBar(drawX, topY, bw, barH, "black", turn == "black")
-      drawPlayerBar(drawX, botY, bw, barH, "white", turn == "white")
+      local topSide = isBoardFlipped() and "white" or "black"
+      local botSideBar = isBoardFlipped() and "black" or "white"
+      drawPlayerBar(drawX, topY, bw, barH, topSide, turn == topSide)
+      drawPlayerBar(drawX, botY, bw, barH, botSideBar, turn == botSideBar)
     end
 
     if promotion then
@@ -937,13 +1110,25 @@ function love.draw()
       love.graphics.setColor(1, 1, 1, 1)
       love.graphics.printf(gameResult, 0, 312, 640, "center")
     end
+    if gameState == "menu" then
+      drawMenu()
+    end
+  end
+end
+
+function love.keypressed(key)
+  if key == "escape" or key == "r" then
+    gameState = "menu"
+    selected = nil
+    premove = nil
+    legalMoves = {}
   end
 end
 
 function love.update(dt)
-  if gameOver or promotion then return end
+  if gameState ~= "playing" or gameOver or promotion then return end
 
-  if botEnabled and turn == "black" then
+  if botEnabled and turn == botSide then
     blackBot.timer = blackBot.timer + dt
     if blackBot.timer >= blackBot:getConfig().thinkTime then
       blackBot.timer = 0
@@ -952,7 +1137,8 @@ function love.update(dt)
         isWhitePiece = isWhitePiece,
         isLegalMove = isLegalMove,
       }
-      local move = blackBot:chooseMove(ctx, false)
+      local botIsWhite = (botSide == "white")
+      local move = blackBot:chooseMove(ctx, botIsWhite)
       if move then
         executeMove(move.fromR, move.fromC, move.toR, move.toC, true)
         tryExecute()
