@@ -1,5 +1,3 @@
--- Usunąć premovowanie dla pionków bota!!!
-
 local Board = require("board")
 local Pieces = require("pieces")
 
@@ -12,6 +10,7 @@ local drawX, drawY = 0, 0
 local Bot = require("bot")
 local blackBot = Bot.new("extreme")
 local botEnabled = true
+local botSide = "black"
 
 local selected = nil
 local turn = "white"
@@ -643,16 +642,33 @@ end
 
 local function tryExecute()
   if not premove or gameOver or promotion then return end
+  if botEnabled and turn == botSide then return end
 
   local p = premove
   local piece = grid[p.fromR][p.fromC]
+  if not piece then
+    premove = nil
+    return
+  end
 
-  if piece and isOwnPawn(piece, turn) and isLegalMove(p.fromR, p.fromC, p.toR, p.toC) then
+  local pieceSide = isWhitePiece(piece) and "white" or "black"
+  if botEnabled and pieceSide == botSide then
+    premove = nil
+    return
+  end
+
+  if isOwnPawn(piece, turn) and isLegalMove(p.fromR, p.fromC, p.toR, p.toC) then
     premove = nil
     executeMove(p.fromR, p.fromC, p.toR, p.toC, true)
   else
     premove = nil
   end
+end
+
+local function isBotPiece(code)
+  if not botEnabled or not code then return false end
+  local side = isWhitePiece(code) and "white" or "black"
+  return side == botSide
 end
 
 function love.mousepressed(x, y, button)
@@ -700,13 +716,17 @@ function love.mousepressed(x, y, button)
   end
 
   local clickedCode = grid[row][col]
-  local isCurrentTurnPiece = isOwnPawn(clickedCode, turn)
-  local opponentTurn = (turn == "white") and "black" or "white"
-  local isOpponentPiece = isOwnPawn(clickedCode, opponentTurn)
+  local isBotTurn = botEnabled and (turn == botSide)
+  local isCurrentTurnPiece = (not isBotTurn) and isOwnPawn(clickedCode, turn)
+  local isHumanPiece = clickedCode ~= nil and (not isBotPiece(clickedCode))
 
   if selected then
     local selCode = grid[selected.row][selected.col]
-    local selectedIsMine = isOwnPawn(selCode, turn)
+    if not selCode or isBotPiece(selCode) then
+      selected = nil
+      legalMoves = {}
+      return
+    end
 
     if selected.row == row and selected.col == col then
       selected = nil
@@ -715,22 +735,8 @@ function love.mousepressed(x, y, button)
       return
     end
 
-    if selectedIsMine then
-      if isCurrentTurnPiece then
-        selected = {row = row, col = col}
-        updateLegalMoves()
-        return
-      end
-
-      if isLegalMove(selected.row, selected.col, row, col) then
-        executeMove(selected.row, selected.col, row, col, false)
-        tryExecute()
-      else
-        selected = nil
-        legalMoves = {}
-      end
-    else
-      if isOpponentPiece then
+    if isBotTurn then
+      if isHumanPiece then
         selected = {row = row, col = col}
         legalMoves = {}
         return
@@ -739,14 +745,31 @@ function love.mousepressed(x, y, button)
       premove = {fromR = selected.row, fromC = selected.col, toR = row, toC = col}
       selected = nil
       legalMoves = {}
+      return
     end
-  else
+
     if isCurrentTurnPiece then
       selected = {row = row, col = col}
       updateLegalMoves()
-    elseif isOpponentPiece then
-      selected = {row = row, col = col}
+      return
+    end
+
+    if isLegalMove(selected.row, selected.col, row, col) then
+      executeMove(selected.row, selected.col, row, col, false)
+      tryExecute()
+    else
+      selected = nil
       legalMoves = {}
+    end
+  else
+    if isBotTurn then
+      if isHumanPiece then
+        selected = {row = row, col = col}
+        legalMoves = {}
+      end
+    elseif isCurrentTurnPiece then
+      selected = {row = row, col = col}
+      updateLegalMoves()
     end
   end
 end
@@ -918,9 +941,9 @@ function love.draw()
 end
 
 function love.update(dt)
-  if gameOver or promotion or not clockStarted then return end
+  if gameOver or promotion then return end
 
-  if not gameOver and not promotion and botEnabled and turn == "black" then
+  if botEnabled and turn == "black" then
     blackBot.timer = blackBot.timer + dt
     if blackBot.timer >= blackBot:getConfig().thinkTime then
       blackBot.timer = 0
@@ -936,6 +959,8 @@ function love.update(dt)
       end
     end
   end
+
+  if not clockStarted then return end
 
   if turn == "white" then
     clocks.white = clocks.white - dt
