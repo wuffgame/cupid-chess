@@ -172,6 +172,76 @@ local function cloneGrid(grid)
   return copy
 end
 
+local function applySimMove(grid, move)
+  local copy = cloneGrid(grid)
+  local moving = copy[move.fromR][move.fromC]
+  copy[move.toR][move.toC] = moving
+  copy[move.fromR][move.fromC] = nil
+
+  if moving == "P" and move.toR == 1 then copy[move.toR][move.toC] = "Q" end
+  if moving == "p" and move.toR == 8 then copy[move.toR][move.toC] = "q" end
+
+  return copy
+end
+
+local function orderMoves(grid, moves)
+  table.sort(moves, function(a, b)
+    local ta = grid[a.toR][a.toC]
+    local tb = grid[b.toR][b.toC]
+    local va = ta and (PIECE_VALUES[string.lower(ta)] or 0) or 0
+    local vb = tb and (PIECE_VALUES[string.lower(tb)] or 0) or 0
+  end)
+end
+
+local function minimax(bot, ctx, grid, depth, alpha, beta, maximizing, botIsWhite)
+  if depth == 0 then
+    return bot:evaluateBoard(grid, botIsWhite)
+  end
+
+  local turnIsWhite = maximizing and botIsWhite or (not botIsWhite)
+
+  local simCtx = {
+    grid = grid,
+    isWhitePiece = ctx.isWhitePiece,
+    isLegalMove = function(fr, fc, tr, tc)
+      local p = grid[fr][fc]
+      if not p or ctx.isWhitePiece(p) ~= turnIsWhite then return false end
+      local target = grid[tr][tc]
+      if target and ctx.isWhitePiece(target) == turnIsWhite then return false end
+      return ctx.isLegalMove(fr, fc, tr, tc)
+    end,
+  }
+
+  local moves = bot:collectLegalMoves(simCtx, turnIsWhite)
+  if #moves == 0 then
+    return maximizing and -999999 or 999999
+  end
+
+  orderMoves(grid, moves)
+
+  if maximizing then
+    local best = -math.huge
+    for _, m in ipairs(moves) do
+      local nextGrid = applySimMove(grid, m)
+      local val = minimax(bot, ctx, nextGrid, depth - 1, alpha, beta, false, botIsWhite)
+      if val > best then best = val end
+      if best > alpha then alpha = best end
+      if beta <= alpha then break end
+    end
+    return best
+  else
+    local best = math.huge
+    for _, m in ipairs(moves) do
+      local nextGrid = applySimMove(grid, m)
+      local val = minimax(bot, ctx, nextGrid, depth - 1, alpha, beta, true, botIsWhite)
+      if val < best then best = val end
+      if best < beta then beta = best end
+      if beta <= alpha then break end
+    end
+    return best
+  end
+end
+
 function Bot:chooseMove(ctx, botIsWhite)
   local moves = self:collectLegalMoves(ctx, botIsWhite)
   if #moves == 0 then return nil end
@@ -181,24 +251,27 @@ function Bot:chooseMove(ctx, botIsWhite)
     return moves[math.random(#moves)]
   end
 
+  orderMoves(ctx.grid, moves)
+
   local bestMove = moves[1]
   local bestScore = -math.huge
+  local alpha = -math.huge
+  local beta = math.huge
 
   for _, m in ipairs(moves) do
-    local sim = cloneGrid(ctx.grid)
-    local moving = sim[m.fromR][m.fromC]
-    sim[m.toR][m.toC] = moving
-    sim[m.fromR][m.fromC] = nil
+    local nextGrid = applySimMove(ctx.grid, m)
+    local score = minimax(self, ctx, nextGrid, cfg.depth - 1, alpha, beta, false, botIsWhite)
 
-    if moving == "P" and m.toR == 1 then sim[m.toR][m.toC] = "Q" end
-    if moving == "p" and m.toR == 8 then sim[m.toR][m.toC] = "q" end
-
-    local noise = (cfg.jitter > 0) and math.random(-cfg.jitter, cfg.jitter) or 0
-    local score = self:evaluateBoard(sim, botIsWhite) + noise
+    if cfg.jitter > 0 then
+      score = score + math.random(-cfg.jitter, cfg.jitter)
+    end
 
     if score > bestScore then
       bestScore = score
       bestMove = m
+    end
+    if bestScore > alpha then
+      alpha = bestScore
     end
   end
   return bestMove
